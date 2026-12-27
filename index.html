@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DEEPSEEK · USER PROFILE ANALYZER</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+/* ==================== RESET & TOKENS ==================== */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#06090c;
+  --panel:#0b1116;
+  --panel-2:#0d151c;
+  --line:#16303f;
+  --line-2:#1e4256;
+  --green:#00ff9c;
+  --green-d:#0a5a3e;
+  --cyan:#00e5ff;
+  --amber:#ffb000;
+  --red:#ff4d6a;
+  --txt:#b9d2e0;
+  --txt-2:#7fa0b3;
+  --dim:#4a6577;
+  --mono: ui-monospace, "JetBrains Mono", "Fira Code", "Cascadia Code",
+          Consolas, "Liberation Mono", Menlo, monospace;
+}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  color:var(--txt);
+  font-family:var(--mono);
+  font-size:13px;
+  line-height:1.7;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";
+  position:fixed;inset:0;z-index:0;pointer-events:none;
+  background-image:
+    linear-gradient(rgba(0,255,156,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,255,156,.035) 1px, transparent 1px);
+  background-size:34px 34px;
+}
+body::after{
+  content:"";
+  position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:repeating-linear-gradient(0deg,
+    rgba(0,0,0,.16) 0px, rgba(0,0,0,.16) 1px,
+    transparent 1px, transparent 3px);
+  mix-blend-mode:multiply;
+  opacity:.55;
+}
+#app{position:relative;z-index:2;max-width:1280px;margin:0 auto;padding:28px 22px 80px}
+
+/* ==================== TOPBAR ==================== */
+.topbar{
+  border:1px solid var(--line);
+  background:linear-gradient(180deg, rgba(0,255,156,.05), transparent 60%);
+  padding:22px 24px;
+  margin-bottom:18px;
+  position:relative;
+  overflow:hidden;
+}
+.topbar::after{
+  content:"";
+  position:absolute;left:0;top:0;width:100%;height:1px;
+  background:linear-gradient(90deg, transparent, var(--green), transparent);
+  animation:sweep 4s linear infinite;
+}
+@keyframes sweep{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+.line1{
+  font-size:12px;color:var(--dim);margin-bottom:14px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.line1 .user{color:var(--cyan)}
+.line1 .dir{color:var(--green)}
+.line1 .sep{color:var(--dim)}
+.line1 .cmd{color:var(--txt-2)}
+.topbar h1{
+  font-size:26px;font-weight:700;letter-spacing:2px;
+  color:#eaf7ff;
+  text-shadow:0 0 18px rgba(0,255,156,.35);
+  display:flex;align-items:center;gap:12px;
+}
+.topbar h1 .glyph{color:var(--green);font-size:22px}
+.cursor{
+  display:inline-block;width:11px;height:22px;background:var(--green);
+  margin-left:6px;vertical-align:-3px;
+  animation:blink 1.05s steps(1) infinite;
+  box-shadow:0 0 12px var(--green);
+}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+.tagline{margin-top:8px;color:var(--dim);font-size:12px}
+
+/* ==================== PANEL ==================== */
+.panel{
+  border:1px solid var(--line);
+  background:var(--panel);
+  margin-bottom:16px;
+  transition:border-color .25s;
+}
+.panel:hover{border-color:var(--line-2)}
+.panel-head{
+  display:flex;align-items:center;gap:9px;
+  padding:9px 16px;
+  border-bottom:1px solid var(--line);
+  background:var(--panel-2);
+  font-size:11px;letter-spacing:1.6px;color:var(--txt-2);
+}
+.panel-head .dot{
+  width:7px;height:7px;background:var(--green);
+  box-shadow:0 0 8px var(--green);
+  animation:pulse 2s ease-in-out infinite;
+}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.panel-head .hint{color:var(--dim);letter-spacing:0}
+.panel-head .actions{margin-left:auto;display:flex;gap:8px}
+
+/* ==================== DROPZONE ==================== */
+.drop{
+  border-style:dashed;
+  border-color:var(--line-2);
+  cursor:pointer;
+  transition:all .2s;
+}
+.drop:hover,.drop.over{
+  border-color:var(--green);
+  background:rgba(0,255,156,.045);
+  box-shadow:0 0 24px rgba(0,255,156,.09) inset;
+}
+.drop-inner{padding:38px 20px;text-align:center}
+.drop .ascii{color:var(--green-d);font-size:12px;letter-spacing:0;line-height:1.2}
+.drop-title{
+  color:var(--green);font-size:15px;letter-spacing:2px;
+  margin:12px 0 6px;
+}
+.drop-sub{color:var(--dim);font-size:12px}
+.link{
+  background:none;border:none;color:var(--cyan);
+  font-family:var(--mono);font-size:12px;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px;
+}
+.link:hover{color:var(--green)}
+
+/* ==================== CONFIG ==================== */
+.config-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+  gap:14px;
+  padding:16px;
+  align-items:end;
+}
+.config-grid label{
+  display:flex;flex-direction:column;gap:6px;
+  font-size:11px;letter-spacing:1px;color:var(--txt-2);
+}
+.config-grid input[type="date"],
+.config-grid input[type="number"],
+.config-grid select{
+  background:#060c11;
+  border:1px solid var(--line);
+  color:var(--green);
+  font-family:var(--mono);
+  font-size:13px;
+  padding:7px 10px;
+  outline:none;
+  transition:border-color .2s, box-shadow .2s;
+}
+.config-grid input:focus,
+.config-grid select:focus{
+  border-color:var(--green);
+  box-shadow:0 0 0 2px rgba(0,255,156,.12);
+}
+.config-grid input[type="date"]::-webkit-calendar-picker-indicator{
+  filter:invert(1) sepia(1) saturate(6) hue-rotate(100deg);
+  cursor:pointer;
+}
+.chk{
+  flex-direction:row !important;
+  align-items:center;
+  gap:8px !important;
+  padding-bottom:8px;
+  cursor:pointer;
+}
+.chk input{accent-color:var(--green);width:14px;height:14px;cursor:pointer}
+.btn{
+  background:#060c11;
+  border:1px solid var(--line-2);
+  color:var(--cyan);
+  font-family:var(--mono);
+  font-size:12px;
+  letter-spacing:1.2px;
+  padding:9px 16px;
+  cursor:pointer;
+  transition:all .2s;
+  white-space:nowrap;
+}
+.btn:hover:not(:disabled){
+  border-color:var(--cyan);
+  color:var(--green);
+  box-shadow:0 0 16px rgba(0,229,255,.18);
+  transform:translateY(-1px);
+}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.primary{
+  border-color:var(--green);
+  color:var(--green);
+  font-weight:700;
+}
+.btn.primary:hover:not(:disabled){
+  background:rgba(0,255,156,.1);
+  box-shadow:0 0 22px rgba(0,255,156,.28);
+}
+
+/* ==================== LOG ==================== */
+.log{
+  max-height:210px;
+  overflow-y:auto;
+  padding:12px 16px;
+  font-size:12px;
+  background:#050a0e;
+}
+.log-line{display:flex;gap:8px;padding:1px 0;animation:fadeIn .2s}
+@keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.log-line .ts{color:var(--dim);flex-shrink:0}
+.log-line .pfx{color:var(--cyan);flex-shrink:0;width:12px}
+.log-line .msg{color:var(--txt-2);word-break:break-all}
+.log-line.ok .pfx{color:var(--green)}
+.log-line.ok .msg{color:var(--green)}
+.log-line.warn .pfx,.log-line.warn .msg{color:var(--amber)}
+.log-line.err .pfx,.log-line.err .msg{color:var(--red)}
+.log::-webkit-scrollbar{width:8px}
+.log::-webkit-scrollbar-track{background:#050a0e}
+.log::-webkit-scrollbar-thumb{background:var(--line-2)}
+
+/* ==================== STATS ==================== */
+.stats{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(140px,1fr));
+  gap:1px;
+  background:var(--line);
+  border-bottom:1px solid var(--line);
+}
+.stat{
+  background:var(--panel);
+  padding:16px;
+  text-align:center;
+}
+.stat .v{
+  font-size:24px;color:var(--green);font-weight:700;
+  text-shadow:0 0 14px rgba(0,255,156,.35);
+  line-height:1.2;
+}
+.stat .k{font-size:11px;color:var(--dim);letter-spacing:1.2px;margin-top:5px}
+
+/* ==================== EXPORT BAR ==================== */
+.export-bar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px;
+  align-items:flex-end;
+  padding:14px 18px;
+  background:var(--panel-2);
+  border-bottom:1px solid var(--line);
+}
+.export-bar label{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  font-size:11px;
+  letter-spacing:1px;
+  color:var(--txt-2);
+}
+.export-bar select,
+.export-bar input{
+  background:#060c11;
+  border:1px solid var(--line);
+  color:var(--green);
+  font-family:var(--mono);
+  font-size:12px;
+  padding:6px 9px;
+  outline:none;
+  transition:border-color .2s, box-shadow .2s;
+  width:120px;
+}
+.export-bar select{width:auto;min-width:150px}
+.export-bar select:focus,
+.export-bar input:focus{
+  border-color:var(--green);
+  box-shadow:0 0 0 2px rgba(0,255,156,.12);
+}
+.export-note{
+  color:var(--dim);
+  font-size:11px;
+  margin-left:auto;
+  padding-bottom:7px;
+  max-width:340px;
+  line-height:1.5;
+}
+
+/* ==================== TABS ==================== */
+.tabs{
+  display:flex;gap:0;border-bottom:1px solid var(--line);
+  overflow-x:auto;
+}
+.tab{
+  background:none;border:none;border-bottom:2px solid transparent;
+  color:var(--dim);
+  font-family:var(--mono);font-size:12px;letter-spacing:1.4px;
+  padding:12px 20px;cursor:pointer;transition:all .2s;
+  white-space:nowrap;
+}
+.tab:hover{color:var(--txt-2);background:rgba(0,255,156,.03)}
+.tab.active{
+  color:var(--green);
+  border-bottom-color:var(--green);
+  background:rgba(0,255,156,.06);
+  text-shadow:0 0 10px rgba(0,255,156,.5);
+}
+.tab-content{
+  padding:18px;
+  max-height:640px;
+  overflow-y:auto;
+  min-height:220px;
+}
+.tab-content::-webkit-scrollbar{width:8px}
+.tab-content::-webkit-scrollbar-track{background:#050a0e}
+.tab-content::-webkit-scrollbar-thumb{background:var(--line-2)}
+.tab-content::-webkit-scrollbar-thumb:hover{background:var(--green-d)}
+
+/* ==================== WORD LIST ==================== */
+.word-list{display:flex;flex-direction:column;gap:6px}
+.word-item{
+  display:flex;align-items:center;gap:12px;
+  padding:6px 10px;
+  border-left:2px solid transparent;
+  transition:all .2s;
+}
+.word-item:hover{
+  background:rgba(0,255,156,.05);
+  border-left-color:var(--green);
+}
+.word-item .rank{
+  width:34px;flex-shrink:0;
+  color:var(--dim);font-size:11px;
+}
+.word-item:nth-child(1) .rank,
+.word-item:nth-child(2) .rank,
+.word-item:nth-child(3) .rank{color:var(--amber)}
+.word-item .term{
+  min-width:88px;flex-shrink:0;
+  color:var(--green);font-weight:700;font-size:14px;
+}
+.word-item .bar{
+  flex:1;height:9px;background:#0a1218;
+  border:1px solid var(--line);
+  position:relative;overflow:hidden;
+}
+.word-item .bar i{
+  display:block;height:100%;
+  background:linear-gradient(90deg, var(--green-d), var(--green));
+  box-shadow:0 0 10px rgba(0,255,156,.5);
+  transition:width .5s cubic-bezier(.2,.9,.3,1);
+}
+.word-item .num{
+  width:56px;text-align:right;flex-shrink:0;
+  color:var(--txt-2);font-size:12px;
+}
+
+/* ==================== TITLE LIST ==================== */
+.title-list{display:flex;flex-direction:column;gap:2px}
+.title-row{
+  display:flex;align-items:baseline;gap:12px;
+  padding:6px 10px;
+  border-bottom:1px solid rgba(22,48,63,.5);
+  transition:background .15s;
+}
+.title-row:hover{background:rgba(0,255,156,.045)}
+.title-row .idx{color:var(--dim);font-size:11px;width:42px;flex-shrink:0}
+.title-row .t{color:var(--txt);flex:1;word-break:break-all}
+.title-row .meta{color:var(--dim);font-size:11px;flex-shrink:0;white-space:nowrap}
+
+/* ==================== QUOTES ==================== */
+.quote-list{display:flex;flex-direction:column;gap:10px}
+.quote{
+  border-left:2px solid var(--green-d);
+  padding:9px 14px;
+  background:rgba(0,255,156,.025);
+  transition:all .2s;
+}
+.quote:hover{
+  border-left-color:var(--green);
+  background:rgba(0,255,156,.06);
+  transform:translateX(3px);
+}
+.quote .q-text{color:#d8ecf7;font-size:13px;line-height:1.75}
+.quote .q-meta{
+  margin-top:6px;font-size:11px;color:var(--dim);
+  display:flex;gap:14px;flex-wrap:wrap;
+}
+.quote .q-meta .tag{color:var(--cyan)}
+.quote .q-meta .score{color:var(--amber)}
+
+/* ==================== CONVERSATIONS ==================== */
+.convo{
+  border:1px solid var(--line);
+  margin-bottom:10px;
+  background:var(--panel-2);
+}
+.convo summary{
+  padding:10px 14px;
+  cursor:pointer;
+  color:var(--cyan);
+  font-size:12px;
+  list-style:none;
+  display:flex;gap:12px;align-items:center;
+  transition:background .2s;
+}
+.convo summary::-webkit-details-marker{display:none}
+.convo summary::before{
+  content:"▸";color:var(--green);transition:transform .2s;
+}
+.convo[open] summary::before{transform:rotate(90deg)}
+.convo summary:hover{background:rgba(0,229,255,.06)}
+.convo summary .c-title{flex:1;color:var(--txt);word-break:break-all}
+.convo summary .c-meta{color:var(--dim);font-size:11px;flex-shrink:0}
+.convo-body{padding:12px 16px;border-top:1px solid var(--line)}
+.msg{margin-bottom:10px;display:flex;gap:10px;align-items:flex-start}
+.msg .role{
+  flex-shrink:0;font-size:10px;letter-spacing:1px;
+  padding:1px 6px;border:1px solid;
+  line-height:1.6;
+}
+.msg.user .role{color:var(--green);border-color:var(--green-d);background:rgba(0,255,156,.07)}
+.msg.ai .role{color:var(--cyan);border-color:#14404e;background:rgba(0,229,255,.07)}
+.msg .txt{flex:1;color:var(--txt-2);white-space:pre-wrap;word-break:break-word;font-size:12.5px}
+.msg.user .txt{color:#cfe6f2}
+
+/* ==================== MISC ==================== */
+.empty{
+  text-align:center;color:var(--dim);padding:46px 20px;font-size:12px;
+}
+.more-btn{width:100%;margin-top:10px}
+.section-title{
+  font-size:11px;letter-spacing:2px;color:var(--dim);
+  margin:0 0 12px;padding-bottom:6px;
+  border-bottom:1px dashed var(--line);
+}
+.month-chart{display:flex;gap:4px;align-items:flex-end;height:90px;margin-top:10px}
+.month-chart .m{
+  flex:1;display:flex;flex-direction:column;justify-content:flex-end;
+  align-items:center;gap:4px;height:100%;
+}
+.month-chart .m i{
+  display:block;width:100%;
+  background:linear-gradient(180deg,var(--green),var(--green-d));
+  box-shadow:0 0 8px rgba(0,255,156,.35);
+  min-height:2px;
+}
+.month-chart .m span{font-size:9px;color:var(--dim)}
+@media (max-width:640px){
+  #app{padding:16px 12px 60px}
+  .topbar h1{font-size:18px;letter-spacing:1px}
+  .config-grid{padding:12px}
+  .tab{padding:10px 12px;font-size:11px}
+  .export-note{max-width:100%;margin-left:0}
+  .export-bar select,
+  .export-bar input{width:100px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ TOPBAR ============ -->
+  <header class="topbar">
+    <div class="line1">
+      <span class="user">root@geek</span><span class="sep">:</span><span class="dir">~/deepseek-profile</span><span class="sep">$</span>
+      <span class="cmd"> ./analyze --input=chat_sessions.zip --year=2026</span>
+    </div>
+    <h1><span class="glyph">▚</span> DEEPSEEK USER PROFILE ANALYZER<span class="cursor"></span></h1>
+    <div class="tagline">// 从导出的对话压缩包中提取用户画像 · 高频词 / 金句 / 标题 / 对话导出</div>
+  </header>
+
+  <!-- ============ DROPZONE ============ -->
+  <section class="panel drop" id="dropzone">
+    <input type="file" id="fileInput" accept=".zip" hidden>
+    <div class="drop-inner">
+      <div class="ascii">┌────────────────────────────────────────────┐</div>
+      <div class="drop-title">[ 拖拽 ZIP 到此处 ]</div>
+      <div class="drop-sub">或 <button class="link" id="pickBtn">点击选择文件</button> · 解析全程在本地浏览器完成，不上传任何数据</div>
+      <div class="ascii">└────────────────────────────────────────────┘</div>
+    </div>
+  </section>
+
+  <!-- ============ CONFIG ============ -->
+  <section class="panel">
+    <div class="panel-head"><span class="dot"></span>CONFIG <span class="hint">// 参数设置</span></div>
+    <div class="config-grid">
+      <label>时间范围 — 起始
+        <input type="date" id="dateStart" value="2026-01-01">
+      </label>
+      <label>时间范围 — 结束
+        <input type="date" id="dateEnd" value="2026-12-31">
+      </label>
+      <label>Top 词数 (1-40)
+        <input type="number" id="topN" min="1" max="40" value="20">
+      </label>
+      <label>最小词长
+        <select id="minLen">
+          <option value="2" selected>2 字</option>
+          <option value="3">3 字</option>
+          <option value="4">4 字</option>
+        </select>
+      </label>
+      <label class="chk">
+        <input type="checkbox" id="dedupe" checked> 去除重复提问
+      </label>
+      <button id="runBtn" class="btn primary" disabled>▶ RUN ANALYSIS</button>
+    </div>
+  </section>
+
+  <!-- ============ LOG ============ -->
+  <section class="panel">
+    <div class="panel-head"><span class="dot"></span>TERMINAL <span class="hint">// 解析日志</span></div>
+    <div id="log" class="log"></div>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section class="panel" id="results" hidden>
+    <div class="panel-head">
+      <span class="dot"></span>OUTPUT <span class="hint">// 分析结果</span>
+      <div class="actions">
+        <button id="exportBtn" class="btn">⬇ EXPORT TXT</button>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+
+    <!-- ============ EXPORT BAR ============ -->
+    <div class="export-bar" id="exportBar">
+      <label>导出模式
+        <select id="exportMode">
+          <option value="profile" selected>精简画像包（推荐）</option>
+          <option value="questions">仅用户提问</option>
+          <option value="full">完整对话（含 AI）</option>
+        </select>
+      </label>
+      <label>每条截断 (字)
+        <input type="number" id="exportMaxChars" value="80" min="0" max="5000">
+      </label>
+      <label>最大提问数
+        <input type="number" id="exportMaxQuestions" value="500" min="0" max="50000">
+      </label>
+      <label>分块大小
+        <select id="exportChunkSize">
+          <option value="300000" selected>300K 字符 / 块</option>
+          <option value="600000">600K 字符 / 块</option>
+          <option value="1200000">1.2M 字符 / 块</option>
+          <option value="0">不分块</option>
+        </select>
+      </label>
+      <span class="export-note" id="exportNote"></span>
+    </div>
+
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-tab="overview">概览</button>
+      <button class="tab" data-tab="titles">标题</button>
+      <button class="tab" data-tab="words">热词</button>
+      <button class="tab" data-tab="quotes">金句</button>
+      <button class="tab" data-tab="convos">对话</button>
+    </div>
+    <div class="tab-content" id="tabContent"></div>
+  </section>
+
+</div>
+
+<script>
+/* =====================================================================
+   0. 工具函数
+   ===================================================================== */
+const $  = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+}[c]));
+const pad2 = n => String(n).padStart(2, '0');
+const fmtDate = t => {
+  if (!t) return '—';
+  const d = new Date(t);
+  if (isNaN(d)) return '—';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+const fmtDateTime = t => {
+  const d = new Date(t);
+  if (isNaN(d)) return '—';
+  return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+/** 紧凑日期：MM-DD HH:mm */
+const fmtShort = t => {
+  const d = new Date(t);
+  if (isNaN(d)) return '—';
+  return `${pad2(d.getMonth()+1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const normalize = t => (t || '')
+  .toLowerCase()
+  .replace(/[\s\u3000]/g, '')
+  .replace(/[\p{P}\p{S}\p{C}]/gu, '');
+
+/** 均匀采样：从数组中等距取 maxN 条，保持时间多样性 */
+function sampleUniform(arr, maxN) {
+  if (!maxN || maxN <= 0) return arr;
+  if (arr.length <= maxN) return arr;
+  const out = [];
+  const step = arr.length / maxN;
+  for (let i = 0; i < maxN; i++) {
+    out.push(arr[Math.floor(i * step)]);
+  }
+  return out;
+}
+
+/* 导出模式标签 */
+const MODE_LABEL = {
+  profile: '精简画像包',
+  questions: '仅用户提问',
+  full: '完整对话（含 AI 回复）',
+};
+
+/* =====================================================================
+   1. 中文停用词表
+   ===================================================================== */
+const STOP = new Set(`
+我们 你们 他们 她们 它们 咱们 自己 这个 那个 这些 那些 这样 那样 这里 那里
+什么 怎么 为什么 哪里 哪个 多少 是不是 可以 不是 但是 然后 所以 因为 如果
+还是 就是 只是 可能 应该 觉得 知道 现在 时候 今天 明天 昨天 一下 一点 一些
+其实 感觉 真的 而且 或者 以及 之后 之前 还有 没有 已经 一个 一直 一起 一样
+一定 一般 比较 非常 特别 十分 很多 许多 不少 所有 每个 其他 别的 另外 上面
+下面 里面 外面 前面 后面 左边 右边 中间 旁边 地方 东西 事情 问题 方面 情况
+样子 意思 方法 办法 原因 结果 开始 结束 最后 首先 其次 接着 当然 不过 虽然
+然而 于是 因此 总之 比如 例如 之类 等等 的话 来说 来看 起来 出来 下去 下来
+上去 过去 过来 不能 不会 不要 不用 不行 不了 不好 不对 没人 大家 人家 别人
+有人 一边 一面 一时 一会 一旦 一切 一致 一再 一贯 不仅 不但 不管 不论 即使
+哪怕 无论 除非 只要 只有 既然 尽管 由于 为了 以便 以免 至于 关于 对于 根据
+按照 通过 随着 自从 直到 趁着 除了 作为 成为 认为 以为 表示 说明 证明 发现
+看到 听到 想到 遇到 找到 得到 达到 完成 实现 使用 利用 采用 进行 开展 提供
+给予 带来 造成 引起 导致 产生 形成 变成 保持 坚持 继续 停止 增加 减少 提高
+降低 改善 改进 解决 处理 面对 面临 接受 拒绝 同意 反对 支持 帮助 影响 作用
+意义 价值 特点 优点 缺点 优势 劣势 机会 挑战 困难 矛盾 关系 联系 区别 不同
+相同 相似 类似 好像 似乎 也许 大概 大约 左右 上下 前后 内外 之间 之中 之内
+之外 以上 以下 以内 以外 其中 其它 任何 全部 整个 能够 必须 需要 值得 愿意
+希望 想要 打算 准备 计划 决定 选择 考虑 思考 相信 感到 体验 经历 过程 阶段
+时期 时间 时刻 年代 年份 月份 日期 星期 小时 分钟 秒钟 早上 上午 中午 下午
+晚上 夜里 凌晨 白天 黑夜 春天 夏天 秋天 冬天 今年 去年 明年 前天 后天 目前
+当前 当时 那时 这时 以后 以前 未来 最近 近来 马上 立刻 立即 赶紧 赶快 终于
+最终 后来 同时 此外 并且 可是 究竟 到底 毕竟 反正 索性 干脆 明明 偏偏 恰恰
+正好 恰好 幸亏 多亏 好在 难怪 怪不得 果然 居然 竟然 反而 反倒 通常 平常
+平时 往常 向来 从来 历来 素来 一向 始终 永远 永久 暂时 临时 暂且 姑且 顺便
+顺带 顺手 随手 随意 随便 任意 极力 尽力 尽量 竭力 全力 拼命 使劲 用力 努力
+认真 仔细 细心 用心 专心 精心 刻意 故意 特意 专门 特地 亲自 亲手 独自 单独
+各自 分别 互相 相互 彼此 共同 一同 一道 一齐 一并 同步 我的 你的 他的 她的
+它的 这是 那是 有个 有点 有些 有的 没有 一个 一遍 一次 一下 一会 一点 一直
+什么 怎样 如何 为何 是否 能否 可否 应该 必须 需要 值得 愿意 希望 想要
+`.trim().split(/\s+/));
+
+/* 情感 / 画像关键词 */
+const KEYWORD_RE = /累|开心|难过|崩溃|狼狈|喜欢|讨厌|害怕|焦虑|压力|希望|想要|终于|第一次|从来|最|爽|烦|委屈|激动|感动|生气|无语|绝了|离谱|牛|棒|惨|苦|甜|钱|工资|考试|成绩|工作|上班|学习|学校|老师|同学|朋友|妈妈|爸爸|家|废品|赚|攒|存|买|吃|睡/;
+const EMPHASIS_RE = /最|第一次|从来|终于|一直|永远|再也|绝不|一定|必须/;
+const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+
+/* =====================================================================
+   2. 全局状态
+   ===================================================================== */
+const S = {
+  zipName: '',
+  sessions: [],
+  result: null,
+  activeTab: 'overview',
+  convPage: 0,
+  t0: performance.now(),
+};
+
+/* =====================================================================
+   3. 日志
+   ===================================================================== */
+function log(msg, type = 'info') {
+  const el = $('#log');
+  const ts = ((performance.now() - S.t0) / 1000).toFixed(3);
+  const pfx = { info: '▸', ok: '✔', warn: '!', err: '✘' }[type] || '▸';
+  const line = document.createElement('div');
+  line.className = 'log-line ' + type;
+  line.innerHTML =
+    `<span class="ts">[${ts}s]</span>` +
+    `<span class="pfx">${pfx}</span>` +
+    `<span class="msg">${esc(msg)}</span>`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+/* =====================================================================
+   4. ZIP 解析
+   ===================================================================== */
+async function handleZip(file) {
+  S.zipName = file.name;
+  S.sessions = [];
+  S.result = null;
+  $('#log').innerHTML = '';
+  $('#results').hidden = true;
+  S.t0 = performance.now();
+
+  log(`读取压缩包: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`);
+
+  let zip;
+  try {
+    zip = await JSZip.loadAsync(file);
+  } catch (e) {
+    log('压缩包解析失败: ' + e.message, 'err');
+    return;
+  }
+
+  const entries = [];
+  zip.forEach((path, entry) => {
+    if (entry.dir) return;
+    const p = path.toLowerCase();
+    if (!p.endsWith('.json')) return;
+    if (p.includes('__macosx')) return;
+    if (p.startsWith('.')) return;
+    entries.push(path);
+  });
+
+  log(`发现 ${entries.length} 个 JSON 文件`);
+
+  if (!entries.length) {
+    log('未找到任何 JSON 对话文件，请确认压缩包结构正确', 'err');
+    return;
+  }
+
+  const BATCH = 40;
+  let done = 0;
+  for (let i = 0; i < entries.length; i += BATCH) {
+    const batch = entries.slice(i, i + BATCH);
+    const parsed = await Promise.all(batch.map(async (p) => {
+      try {
+        const txt = await zip.file(p).async('string');
+        return parseSession(JSON.parse(txt), p);
+      } catch (e) {
+        return null;
+      }
+    }));
+    for (const s of parsed) if (s) S.sessions.push(s);
+    done = Math.min(i + BATCH, entries.length);
+    if (done % 400 === 0 || done === entries.length) {
+      log(`解析进度 ${done}/${entries.length}`);
+    }
+  }
+
+  S.sessions.sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0));
+
+  log(`解析完成: ${S.sessions.length} 个会话`, 'ok');
+
+  const msgTotal = S.sessions.reduce((n, s) => n + s.msgs.length, 0);
+  log(`消息总数: ${msgTotal}`);
+
+  $('#runBtn').disabled = false;
+  runAnalysis();
+}
+
+function parseSession(json, path) {
+  if (!json || !Array.isArray(json.messages)) return null;
+
+  const created =
+    json.inserted_at ||
+    json.updated_at ||
+    (json.messages[0] && json.messages[0].inserted_at) ||
+    null;
+
+  const msgs = [];
+  for (const m of json.messages) {
+    if (!m) continue;
+    const role = String(m.role || '').toUpperCase();
+    const frags = Array.isArray(m.fragments) ? m.fragments : [];
+
+    let text = '';
+    const files = [];
+
+    for (const f of frags) {
+      if (!f || !f.type) continue;
+      const t = String(f.type).toUpperCase();
+
+      if (t === 'REQUEST' || t === 'RESPONSE') {
+        text += (f.content || '');
+      } else if (t === 'FILE') {
+        const list = f.files || [];
+        for (const fi of list) {
+          if (fi && fi.file_name) files.push(fi.file_name);
+        }
+      }
+    }
+
+    text = text.trim();
+    if (!text && !files.length) continue;
+
+    if (!text && files.length) {
+      text = `[附件 ${files.length} 个: ${files.slice(0, 3).join(', ')}${files.length > 3 ? '…' : ''}]`;
+    }
+
+    msgs.push({
+      role,
+      text,
+      files,
+      time: m.inserted_at || created,
+    });
+  }
+
+  return {
+    id: json.id || path,
+    title: String(json.title || '(无标题)').trim() || '(无标题)',
+    created,
+    updated: json.updated_at || created,
+    path,
+    msgs,
+  };
+}
+
+/* =====================================================================
+   5. 词频统计
+   ===================================================================== */
+function countWords(texts, minLen = 2) {
+  const counts = new Map();
+
+  for (const text of texts) {
+    if (!text) continue;
+    const segs = text.match(/[\u4e00-\u9fa5]+/g);
+    if (!segs) continue;
+
+    for (const seg of segs) {
+      const maxL = Math.min(4, seg.length);
+      for (let L = minLen; L <= maxL; L++) {
+        for (let i = 0; i + L <= seg.length; i++) {
+          const g = seg.slice(i, i + L);
+          if (STOP.has(g)) continue;
+          if (g.length === 2 && STOP.has(g)) continue;
+          counts.set(g, (counts.get(g) || 0) + 1);
+        }
+      }
+    }
+  }
+  return counts;
+}
+
+function pruneWords(list) {
+  const kept = [];
+  for (const item of list) {
+    let dominated = false;
+    for (const k of kept) {
+      if (
+        k.word.length > item.word.length &&
+        k.word.includes(item.word) &&
+        k.count >= item.count * 0.85
+      ) {
+        dominated = true;
+        break;
+      }
+    }
+    if (!dominated) kept.push(item);
+  }
+  return kept;
+}
+
+/* =====================================================================
+   6. 金句打分
+   ===================================================================== */
+function scoreSentence(text) {
+  let s = 0;
+
+  if (/[？?]/.test(text)) s += 3;
+  if (/[！!]/.test(text)) s += 2;
+  if (/[，,、；;]/.test(text)) s += 1;
+
+  if (/我|自己|觉得|感觉|想|希望|害怕|担心|喜欢|讨厌/.test(text)) s += 2;
+  if (EMPHASIS_RE.test(text)) s += 3;
+  if (KEYWORD_RE.test(text)) s += 2;
+  if (EMOJI_RE.test(text)) s += 1;
+
+  const len = text.length;
+  if (len >= 10 && len <= 60) s += 2;
+  else if (len > 60 && len <= 120) s += 1;
+
+  if (len < 6) s -= 3;
+  if (len > 160) s -= 2;
+
+  return s;
+}
+
+function extractKeySentences(questions, limit = 60) {
+  const scored = [];
+
+  for (const q of questions) {
+    const text = (q.text || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 6 || text.length > 200) continue;
+    if (/^\[附件/.test(text)) continue;
+
+    scored.push({
+      text,
+      score: scoreSentence(text),
+      title: q.title,
+      time: q.time,
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score || b.text.length - a.text.length);
+
+  const perSession = new Map();
+  const out = [];
+  const seen = new Set();
+
+  for (const item of scored) {
+    if (out.length >= limit) break;
+    const nk = normalize(item.text);
+    if (!nk || seen.has(nk)) continue;
+
+    const cnt = perSession.get(item.title) || 0;
+    if (cnt >= 2) continue;
+
+    perSession.set(item.title, cnt + 1);
+    seen.add(nk);
+    out.push(item);
+  }
+
+  return out;
+}
+
+/* =====================================================================
+   7. 分析主流程
+   ===================================================================== */
+function getConfig() {
+  const startVal = $('#dateStart').value;
+  const endVal = $('#dateEnd').value;
+
+  const start = startVal ? new Date(startVal + 'T00:00:00') : null;
+  const end = endVal ? new Date(endVal + 'T23:59:59') : null;
+
+  let topN = parseInt($('#topN').value, 10);
+  if (isNaN(topN)) topN = 20;
+  topN = Math.min(40, Math.max(1, topN));
+
+  const minLen = parseInt($('#minLen').value, 10) || 2;
+
+  return {
+    start, end,
+    startStr: startVal || '不限',
+    endStr: endVal || '不限',
+    topN, minLen,
+    dedupe: $('#dedupe').checked,
+  };
+}
+
+function runAnalysis() {
+  if (!S.sessions.length) {
+    log('没有可分析的数据', 'warn');
+    return;
+  }
+
+  const cfg = getConfig();
+  const startTs = cfg.start ? cfg.start.getTime() : -Infinity;
+  const endTs = cfg.end ? cfg.end.getTime() : Infinity;
+
+  log(`时间过滤 [${cfg.startStr} ~ ${cfg.endStr}]`);
+
+  const inRange = S.sessions.filter((s) => {
+    const t = Date.parse(s.created);
+    return !isNaN(t) && t >= startTs && t <= endTs;
+  });
+
+  log(`过滤后会话: ${inRange.length} / ${S.sessions.length}`);
+
+  if (!inRange.length) {
+    log('该时间范围内没有任何会话，请调整时间范围', 'warn');
+    return;
+  }
+
+  let msgCount = 0;
+  let userMsgCount = 0;
+  const rawQ = [];
+
+  for (const s of inRange) {
+    for (const m of s.msgs) {
+      msgCount++;
+      if (m.role === 'USER' && m.text) {
+        userMsgCount++;
+        rawQ.push({
+          text: m.text,
+          time: m.time || s.created,
+          title: s.title,
+          sid: s.id,
+        });
+      }
+    }
+  }
+
+  const seen = new Set();
+  const uniqQ = [];
+  for (const q of rawQ) {
+    const k = normalize(q.text);
+    if (!k) continue;
+    if (cfg.dedupe && seen.has(k)) continue;
+    seen.add(k);
+    uniqQ.push(q);
+  }
+
+  const dupCount = userMsgCount - uniqQ.length;
+  log(`用户提问 ${userMsgCount} 条 → 去重后 ${uniqQ.length} 条 (合并重复 ${dupCount} 条)`);
+
+  log('统计高频词…');
+  const wordMap = countWords(uniqQ.map((q) => q.text), cfg.minLen);
+
+  let wordList = Array.from(wordMap.entries())
+    .map(([word, count]) => ({ word, count }))
+    .sort((a, b) => b.count - a.count || b.word.length - a.word.length);
+
+  wordList = pruneWords(wordList.slice(0, 2000));
+
+  const topWords = wordList.slice(0, cfg.topN);
+  log(`候选词 ${wordMap.size} 个 → 取 Top ${topWords.length}`, 'ok');
+
+  log('提取重要句子…');
+  const keySentences = extractKeySentences(uniqQ, 60);
+  log(`提取金句 ${keySentences.length} 条`, 'ok');
+
+  S.result = {
+    cfg,
+    sessions: inRange,
+    msgCount,
+    userMsgCount,
+    uniqQuestions: uniqQ,
+    dupCount,
+    topWords,
+    keySentences,
+    allSessions: S.sessions.length,
+  };
+
+  S.convPage = 0;
+
+  log('分析完成', 'ok');
+  renderAll();
+}
+
+/* =====================================================================
+   8. 渲染
+   ===================================================================== */
+function renderAll() {
+  $('#results').hidden = false;
+  renderStats();
+  renderTab(S.activeTab);
+  $$('.tab').forEach((b) =>
+    b.classList.toggle('active', b.dataset.tab === S.activeTab)
+  );
+  updateExportNote();
+}
+
+function renderStats() {
+  const r = S.result;
+  const first = r.sessions[0];
+  const last = r.sessions[r.sessions.length - 1];
+
+  const span = `${fmtDate(first.created)} ~ ${fmtDate(last.created)}`;
+  const avgQ = r.sessions.length
+    ? (r.uniqQuestions.length / r.sessions.length).toFixed(1)
+    : '0';
+
+  $('#stats').innerHTML = `
+    <div class="stat"><div class="v">${r.sessions.length}</div><div class="k">会话数</div></div>
+    <div class="stat"><div class="v">${r.msgCount}</div><div class="k">消息总数</div></div>
+    <div class="stat"><div class="v">${r.userMsgCount}</div><div class="k">用户提问</div></div>
+    <div class="stat"><div class="v">${r.uniqQuestions.length}</div><div class="k">去重后提问</div></div>
+    <div class="stat"><div class="v">${r.dupCount}</div><div class="k">合并重复</div></div>
+    <div class="stat"><div class="v">${avgQ}</div><div class="k">平均提问/会话</div></div>
+    <div class="stat" style="grid-column:span 2"><div class="v" style="font-size:15px">${esc(span)}</div><div class="k">时间跨度</div></div>
+  `;
+}
+
+function renderTab(name) {
+  const r = S.result;
+  const box = $('#tabContent');
+  if (!r) return;
+
+  if (name === 'overview') box.innerHTML = viewOverview(r);
+  else if (name === 'titles') box.innerHTML = viewTitles(r);
+  else if (name === 'words') box.innerHTML = viewWords(r);
+  else if (name === 'quotes') box.innerHTML = viewQuotes(r);
+  else if (name === 'convos') box.innerHTML = viewConvos(r);
+
+  box.scrollTop = 0;
+}
+
+function viewOverview(r) {
+  const months = {};
+  for (const s of r.sessions) {
+    const d = new Date(s.created);
+    if (isNaN(d)) continue;
+    const k = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+    months[k] = (months[k] || 0) + 1;
+  }
+  const keys = Object.keys(months).sort();
+  const maxM = Math.max(1, ...Object.values(months));
+
+  const chart = keys.map((k) => `
+    <div class="m" title="${k}: ${months[k]} 个会话">
+      <i style="height:${(months[k] / maxM * 100).toFixed(1)}%"></i>
+      <span>${k.slice(5)}</span>
+    </div>
+  `).join('');
+
+  const topWords = r.topWords.slice(0, 10).map((w, i) => `
+    <div class="word-item">
+      <span class="rank">${String(i + 1).padStart(2, '0')}</span>
+      <span class="term">${esc(w.word)}</span>
+      <div class="bar"><i style="width:${(w.count / r.topWords[0].count * 100).toFixed(1)}%"></i></div>
+      <span class="num">${w.count}</span>
+    </div>
+  `).join('');
+
+  return `
+    <div class="section-title">// 月度活跃分布</div>
+    <div class="month-chart">${chart || '<div class="empty">无数据</div>'}</div>
+
+    <div class="section-title" style="margin-top:26px">// 高频词 TOP 10 速览</div>
+    <div class="word-list">${topWords}</div>
+
+    <div class="section-title" style="margin-top:26px">// 画像摘要</div>
+    <div style="color:var(--txt-2);line-height:2;font-size:12.5px">
+      · 共分析 <b style="color:var(--green)">${r.sessions.length}</b> 个会话，
+        累计 <b style="color:var(--green)">${r.msgCount}</b> 条消息，其中用户提问
+        <b style="color:var(--green)">${r.userMsgCount}</b> 条。<br>
+      · 去重后有效提问 <b style="color:var(--green)">${r.uniqQuestions.length}</b> 条，
+        重复提问 <b style="color:var(--amber)">${r.dupCount}</b> 条。<br>
+      · 最高频词为「<b style="color:var(--green)">${esc(r.topWords[0]?.word || '—')}</b>」，
+        出现 <b style="color:var(--green)">${r.topWords[0]?.count || 0}</b> 次。<br>
+      · 提取重要句子 <b style="color:var(--green)">${r.keySentences.length}</b> 条，可用于进一步画像分析。
+    </div>
+  `;
+}
+
+function viewTitles(r) {
+  if (!r.sessions.length) return '<div class="empty">无会话</div>';
+
+  const rows = r.sessions.map((s, i) => `
+    <div class="title-row">
+      <span class="idx">${String(i + 1).padStart(4, '0')}</span>
+      <span class="t">${esc(s.title)}</span>
+      <span class="meta">${fmtDate(s.created)} · ${s.msgs.length} 条</span>
+    </div>
+  `).join('');
+
+  return `
+    <div class="section-title">// 会话标题列表 · 共 ${r.sessions.length} 个</div>
+    <div class="title-list">${rows}</div>
+  `;
+}
+
+function viewWords(r) {
+  if (!r.topWords.length) return '<div class="empty">无词频数据</div>';
+
+  const max = r.topWords[0].count;
+  const rows = r.topWords.map((w, i) => `
+    <div class="word-item">
+      <span class="rank">${String(i + 1).padStart(2, '0')}</span>
+      <span class="term">${esc(w.word)}</span>
+      <div class="bar"><i style="width:${(w.count / max * 100).toFixed(1)}%"></i></div>
+      <span class="num">${w.count} 次</span>
+    </div>
+  `).join('');
+
+  return `
+    <div class="section-title">
+      // 用户提问高频词 TOP ${r.topWords.length} ·
+      最小词长 ${r.cfg.minLen} 字 · ${r.cfg.dedupe ? '已去重' : '未去重'}
+    </div>
+    <div class="word-list">${rows}</div>
+  `;
+}
+
+function viewQuotes(r) {
+  if (!r.keySentences.length) return '<div class="empty">无金句</div>';
+
+  const rows = r.keySentences.map((q, i) => `
+    <div class="quote">
+      <div class="q-text">${esc(q.text)}</div>
+      <div class="q-meta">
+        <span>#${String(i + 1).padStart(3, '0')}</span>
+        <span class="tag">${esc(q.title)}</span>
+        <span>${fmtDateTime(q.time)}</span>
+        <span class="score">score ${q.score}</span>
+      </div>
+    </div>
+  `).join('');
+
+  return `
+    <div class="section-title">// 重要句子 · 用于画像分析 · 共 ${r.keySentences.length} 条</div>
+    <div class="quote-list">${rows}</div>
+  `;
+}
+
+function viewConvos(r) {
+  const PAGE = 25;
+  const shown = r.sessions.slice(0, (S.convPage + 1) * PAGE);
+
+  const blocks = shown.map((s) => {
+    const body = s.msgs.map((m) => {
+      const isUser = m.role === 'USER';
+      return `
+        <div class="msg ${isUser ? 'user' : 'ai'}">
+          <span class="role">${isUser ? 'USER' : 'AI'}</span>
+          <span class="txt">${esc(m.text)}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <details class="convo">
+        <summary>
+          <span class="c-title">${esc(s.title)}</span>
+          <span class="c-meta">${fmtDate(s.created)} · ${s.msgs.length} 条</span>
+        </summary>
+        <div class="convo-body">${body || '<div class="empty">空会话</div>'}</div>
+      </details>
+    `;
+  }).join('');
+
+  const hasMore = shown.length < r.sessions.length;
+
+  return `
+    <div class="section-title">// 完整对话内容 · 已加载 ${shown.length} / ${r.sessions.length}</div>
+    ${blocks}
+    ${hasMore ? '<button class="btn more-btn" id="moreConvos">▼ 加载更多</button>' : ''}
+  `;
+}
+
+/* =====================================================================
+   9. 导出模块（超精简版）
+   ===================================================================== */
+function getExportConfig() {
+  const mode = $('#exportMode')?.value || 'profile';
+
+  let maxChars = parseInt($('#exportMaxChars')?.value, 10);
+  if (isNaN(maxChars) || maxChars < 0) maxChars = 80;
+
+  let maxQuestions = parseInt($('#exportMaxQuestions')?.value, 10);
+  if (isNaN(maxQuestions) || maxQuestions < 0) maxQuestions = 500;
+
+  let chunkSize = parseInt($('#exportChunkSize')?.value, 10);
+  if (isNaN(chunkSize)) chunkSize = 300000;
+
+  return { mode, maxChars, maxQuestions, chunkSize };
+}
+
+function updateExportNote() {
+  const mode = $('#exportMode')?.value || 'profile';
+  const note = $('#exportNote');
+  if (!note) return;
+  if (mode === 'full') {
+    note.textContent = '⚠ 含 AI 回复，可能几十 MB；采样/截断不生效，仅建议存档';
+    note.style.color = 'var(--amber)';
+  } else if (mode === 'questions') {
+    note.textContent = '仅用户提问：去重 + 采样 + 截断，最小体积，喂 AI 首选';
+    note.style.color = 'var(--dim)';
+  } else {
+    note.textContent = '超精简：头部 + 热词 + 金句 + 采样提问，通常几十 KB，AI 可直接吃下';
+    note.style.color = 'var(--green)';
+  }
+}
+
+/**
+ * 构造报告文本
+ * @param {object} options { mode, maxChars, maxQuestions }
+ */
+function buildReport(options = {}) {
+  const r = S.result;
+  const mode = options.mode || 'profile';
+  const maxChars = options.maxChars ?? 80;
+  const maxQuestions = options.maxQuestions ?? 500;
+  const SEP = '='.repeat(74);
+  const lines = [];
+
+  /* ---------- 统一头部 ---------- */
+  lines.push(SEP);
+  lines.push(`  DEEPSEEK USER PROFILE · ${MODE_LABEL[mode].toUpperCase()}`);
+  lines.push(SEP);
+  lines.push(`生成时间 : ${new Date().toLocaleString('zh-CN')}`);
+  lines.push(`数据来源 : ${S.zipName}`);
+  lines.push(`时间范围 : ${r.cfg.startStr} ~ ${r.cfg.endStr}`);
+  lines.push(
+    `会话数 : ${r.sessions.length} | ` +
+    `消息数 : ${r.msgCount} | ` +
+    `用户提问 : ${r.userMsgCount} | ` +
+    `去重后 : ${r.uniqQuestions.length}`
+  );
+  if (mode !== 'full') {
+    lines.push(
+      `导出参数 : 采样上限 ${maxQuestions || '∞'} · ` +
+      `每条截断 ${maxChars ? maxChars + ' 字' : '不截断'}`
+    );
+  } else {
+    lines.push('!! 警告 : 完整模式包含 AI 输出，文件体积可能非常大，仅建议存档使用');
+  }
+  lines.push('');
+
+  /* ---------- 按模式组装 ---------- */
+  if (mode === 'profile') {
+    addCompactWords(lines, r);
+    addCompactQuotes(lines, r);
+    addCompactQuestions(lines, r, maxChars, maxQuestions);
+  } else if (mode === 'questions') {
+    addCompactQuestions(lines, r, maxChars, maxQuestions);
+  } else if (mode === 'full') {
+    addFullConversation(lines, r);
+  }
+
+  lines.push(SEP);
+  lines.push('  END OF REPORT');
+  lines.push(SEP);
+
+  return lines.join('\n');
+}
+
+/* ---------- 紧凑热词 ---------- */
+function addCompactWords(lines, r) {
+  lines.push(`## 高频词 TOP ${r.topWords.length}`);
+  if (!r.topWords.length) {
+    lines.push('(无)');
+    lines.push('');
+    return;
+  }
+  r.topWords.forEach((w, i) => {
+    lines.push(`${String(i + 1).padStart(2, '0')}. ${w.word} ×${w.count}`);
+  });
+  lines.push('');
+}
+
+/* ---------- 紧凑金句 ---------- */
+function addCompactQuotes(lines, r) {
+  lines.push(`## 重要句子 (${r.keySentences.length})`);
+  if (!r.keySentences.length) {
+    lines.push('(无)');
+    lines.push('');
+    return;
+  }
+  r.keySentences.forEach((q, i) => {
+    let t = (q.text || '').replace(/\s+/g, ' ').trim();
+    if (t.length > 100) t = t.slice(0, 100) + '…';
+    lines.push(
+      `[${String(i + 1).padStart(2, '0')}] ${fmtShort(q.time)} | ${q.title} | ${t}`
+    );
+  });
+  lines.push('');
+}
+
+/* ---------- 紧凑用户提问（去重 + 采样 + 截断） ---------- */
+function addCompactQuestions(lines, r, maxChars, maxQuestions) {
+  const all = r.uniqQuestions;
+  const sampled = sampleUniform(all, maxQuestions);
+  const isSampled = sampled.length < all.length;
+
+  if (isSampled) {
+    lines.push(`## 用户提问 (共 ${all.length} 条，均匀采样 ${sampled.length} 条)`);
+  } else {
+    lines.push(`## 用户提问 (${all.length} 条)`);
+  }
+
+  if (!sampled.length) {
+    lines.push('(无)');
+    lines.push('');
+    return;
+  }
+
+  sampled.forEach((q, i) => {
+    let text = (q.text || '').replace(/\s+/g, ' ').trim();
+    if (maxChars > 0 && text.length > maxChars) {
+      text = text.slice(0, maxChars) + '…';
+    }
+    lines.push(
+      `${String(i + 1).padStart(4, '0')} | ${fmtShort(q.time)} | ${q.title} | ${text}`
+    );
+  });
+  lines.push('');
+}
+
+/* ---------- 完整对话（含 AI） ---------- */
+function addFullConversation(lines, r) {
+  lines.push(`## 完整对话 (含 AI 回复 · 仅存档用)`);
+  for (const s of r.sessions) {
+    lines.push('');
+    lines.push(`=== ${s.title} | ${fmtDateTime(s.created)} | ${s.msgs.length} 条 ===`);
+    for (const m of s.msgs) {
+      const tag = m.role === 'USER' ? '[用户]' : '[AI  ]';
+      const body = (m.text || '').replace(/\n/g, '\n         ');
+      lines.push(`${tag} ${body}`);
+    }
+  }
+  lines.push('');
+}
+
+/* ---------- 按行分块 ---------- */
+function chunkText(text, maxSize) {
+  if (!maxSize || maxSize <= 0) return [text];
+  if (text.length <= maxSize) return [text];
+
+  const chunks = [];
+  const lines = text.split('\n');
+  let cur = [];
+  let size = 0;
+
+  for (const line of lines) {
+    const l = line.length + 1;
+    if (size + l > maxSize && cur.length) {
+      chunks.push(cur.join('\n'));
+      cur = [];
+      size = 0;
+    }
+    cur.push(line);
+    size += l;
+  }
+  if (cur.length) chunks.push(cur.join('\n'));
+
+  return chunks;
+}
+
+/* ---------- 下载辅助 ---------- */
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+function downloadText(text, filename) {
+  const blob = new Blob(['\ufeff' + text], { type: 'text/plain;charset=utf-8' });
+  downloadBlob(blob, filename);
+}
+
+/* ---------- 导出主函数 ---------- */
+async function exportTxt() {
+  if (!S.result) return;
+
+  const cfg = getExportConfig();
+  log(`生成报告 · 模式=${MODE_LABEL[cfg.mode]} · 采样≤${cfg.maxQuestions || '∞'} · 截断=${cfg.maxChars || '不截断'}字`);
+
+  const t0 = performance.now();
+  const text = buildReport(cfg);
+  const chars = text.length;
+  const bytes = new Blob([text]).size;
+  const mb = (bytes / 1024 / 1024).toFixed(2);
+  const kb = (bytes / 1024).toFixed(1);
+  const cost = ((performance.now() - t0) / 1000).toFixed(2);
+
+  log(`报告体积: ${chars.toLocaleString()} 字符 / ${bytes > 1024 * 1024 ? mb + ' MB' : kb + ' KB'} (耗时 ${cost}s)`);
+
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  const base = `deepseek-profile-${cfg.mode}-${stamp}`;
+
+  const chunks = cfg.chunkSize > 0 ? chunkText(text, cfg.chunkSize) : [text];
+
+  if (chunks.length === 1) {
+    const fname = base + '.txt';
+    downloadText(text, fname);
+    log(`已导出单文件: ${fname}`, 'ok');
+    if (bytes > 5 * 1024 * 1024) {
+      log('提示: 文件 >5MB，建议调小"最大提问数"或"每条截断"', 'warn');
+    }
+  } else {
+    log(`超过分块阈值 (${cfg.chunkSize.toLocaleString()} 字符)，切分为 ${chunks.length} 块并打包 zip…`);
+    const zip = new JSZip();
+    chunks.forEach((c, i) => {
+      const name = `part${String(i + 1).padStart(2, '0')}.txt`;
+      zip.file(name, '\ufeff' + c);
+    });
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    const zname = base + '.zip';
+    downloadBlob(blob, zname);
+    const zmb = (blob.size / 1024 / 1024).toFixed(2);
+    log(`已导出压缩包: ${zname} (${chunks.length} 块 · ${zmb} MB)`, 'ok');
+  }
+}
+
+/* =====================================================================
+   10. 事件绑定
+   ===================================================================== */
+(function init() {
+  const dz = $('#dropzone');
+  const fi = $('#fileInput');
+
+  $('#pickBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    fi.click();
+  });
+
+  dz.addEventListener('click', () => fi.click());
+
+  fi.addEventListener('change', () => {
+    if (fi.files && fi.files[0]) handleZip(fi.files[0]);
+    fi.value = '';
+  });
+
+  ['dragenter', 'dragover'].forEach((ev) => {
+    dz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dz.classList.add('over');
+    });
+  });
+  ['dragleave', 'drop'].forEach((ev) => {
+    dz.addEventListener(ev, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dz.classList.remove('over');
+    });
+  });
+  dz.addEventListener('drop', (e) => {
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleZip(f);
+  });
+
+  $('#runBtn').addEventListener('click', runAnalysis);
+
+  $('#topN').addEventListener('change', () => {
+    let v = parseInt($('#topN').value, 10);
+    if (isNaN(v)) v = 20;
+    v = Math.min(40, Math.max(1, v));
+    $('#topN').value = v;
+  });
+
+  $('#tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    S.activeTab = btn.dataset.tab;
+    renderAll();
+  });
+
+  $('#tabContent').addEventListener('click', (e) => {
+    if (e.target.id === 'moreConvos') {
+      S.convPage++;
+      renderTab('convos');
+    }
+  });
+
+  $('#exportBtn').addEventListener('click', exportTxt);
+  $('#exportMode').addEventListener('change', updateExportNote);
+
+  log('系统就绪 · 等待导入压缩包…');
+  log('提示：压缩包内 JSON 需包含 messages 数组');
+})();
+</script>
+</body>
+</html>
